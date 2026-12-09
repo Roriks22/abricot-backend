@@ -22,26 +22,57 @@ export const getTasks = async (req, res) => {
     include: {
       creator: { select: publicUserSelect },
       project: { select: { id: true, name: true } },
+      // assignees et comments sont inclus pour éviter des requêtes supplémentaires à la base de données
+      assignees: {
+        orderBy: { assignedAt: "asc" },
+        include: {
+          user: { select: publicUserSelect },
+        },
+      },
+      comments: {
+        orderBy: { createdAt: "asc" },
+        include: {
+          author: { select: publicUserSelect },
+        },
+      },
     },
-    // Les plus urgentes en premier
-    orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
   });
 
-  // On complète chaque tâche avec ses assignations et ses commentaires
-  const tasksWithRelations = [];
-  for (const task of tasks) {
-    const assignees = await getTaskAssignees(task.id);
-    const comments = await getTaskComments(task.id);
-    tasksWithRelations.push({ ...task, assignees, comments });
-  }
+  // Ordre métier des priorités
+  const priorityOrder = {
+    URGENT: 4,
+    HIGH: 3,
+    MEDIUM: 2,
+    LOW: 1,
+  };
 
-  sendSuccess(res, "Tâches récupérées avec succès", { tasks: tasksWithRelations });
+  tasks.sort((a, b) => {
+    const priorityDifference =
+      (priorityOrder[b.priority] ?? 0) - (priorityOrder[a.priority] ?? 0);
+
+    if (priorityDifference !== 0) {
+      return priorityDifference;
+    }
+
+    // Les tâches sans date d'échéance sont placées à la fin
+    if (a.dueDate === null && b.dueDate === null) return 0;
+    if (a.dueDate === null) return 1;
+    if (b.dueDate === null) return -1;
+
+    return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+  });
+
+  sendSuccess(res, "Tâches récupérées avec succès", { tasks });
 };
 
 /** GET /projects/:id/tasks/:taskId */
 export const getTask = async (req, res) => {
-  const task = await prisma.task.findUnique({
-    where: { id: req.params.taskId },
+  // findFirst plutôt que findUnique car on veut vérifier que la tâche appartient bien au projet :id
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
     include: {
       creator: { select: publicUserSelect },
       project: { select: { id: true, name: true } },
@@ -49,14 +80,16 @@ export const getTask = async (req, res) => {
   });
 
   if (!task) {
-    sendSuccess(res, "Aucune tâche trouvée", { task: null });
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
     return;
   }
 
   const assignees = await getTaskAssignees(task.id);
   const comments = await getTaskComments(task.id);
 
-  sendSuccess(res, "Tâche récupérée avec succès", { task: { ...task, assignees, comments } });
+  sendSuccess(res, "Tâche récupérée avec succès", {
+    task: { ...task, assignees, comments },
+  });
 };
 
 /**
