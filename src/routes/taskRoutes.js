@@ -76,6 +76,54 @@ router.get("/", getTasks);
 router.get("/:taskId", getTask);
 
 // TODO (étudiant) : documenter ces routes (annotations @openapi, voir les autres fichiers de routes)
+/**
+ * @openapi
+ * /projects/{id}/tasks:
+ *   post:
+ *     summary: Créer une tâche dans un projet
+ *     tags: [Tâches]
+ *     parameters:
+ *       - $ref: '#/components/parameters/ProjectId'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - title
+ *             properties:
+ *               title:
+ *                 type: string
+ *                 example: Première tâche
+ *               description:
+ *                 type: string
+ *                 example: Description de la tâche
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE, CANCELLED]
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH, URGENT]
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *               assigneeIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       201:
+ *         description: Tâche créée avec succès
+ *       400:
+ *         description: Données invalides ou utilisateurs assignés non membres du projet
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/ProjectNotFound'
+ */
 router.post("/", createTask);
 router.put("/:taskId", updateTask);
 router.delete("/:taskId", deleteTask);

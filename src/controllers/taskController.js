@@ -1,7 +1,12 @@
 import prisma from "../lib/prisma.js";
 import { publicUserSelect } from "../utils/selects.js";
 import { getTaskAssignees, getTaskComments } from "../utils/taskRelations.js";
-import { sendSuccess, sendError } from "../utils/response.js";
+import {
+  sendSuccess,
+  sendError,
+  sendValidationError,
+} from "../utils/response.js";
+import { validateCreateTaskData } from "../utils/validation.js";
 
 /*
  * Toutes les routes de ce contrôleur passent par authenticateToken puis
@@ -103,7 +108,111 @@ export const getTask = async (req, res) => {
  * - répondre 201 avec { task } (créateur, projet, assignations et commentaires inclus).
  */
 export const createTask = async (req, res) => {
-  notImplemented(res);
+  const {
+    title,
+    description,
+    status,
+    priority,
+    dueDate,
+    assigneeIds = [],
+  } = req.body;
+
+  // Vérification des données reçues
+  const errors = validateCreateTaskData({
+    title,
+    description,
+    status,
+    priority,
+    dueDate,
+    assigneeIds,
+  });
+  if (errors.length > 0) {
+    sendValidationError(res, "Données de création de tâche invalides", errors);
+    return;
+  }
+
+  // Vérifier que les utilisateurs assignés appartiennent au projet
+  const project = await prisma.project.findUnique({
+    where: { id: req.params.id },
+    select: {
+      ownerId: true,
+      members: {
+        select: {
+          userId: true,
+        },
+      },
+    },
+  });
+
+  if (!project) {
+    sendError(res, "Projet non trouvé", "PROJECT_NOT_FOUND", 404);
+    return;
+  }
+  const allowedUserIds = [
+    project.ownerId,
+    ...project.members.map((member) => member.userId),
+  ];
+  const invalidAssignees = assigneeIds.some(
+    (userId) => !allowedUserIds.includes(userId),
+  );
+  if (invalidAssignees) {
+    sendError(
+      res,
+      "Un ou plusieurs utilisateurs assignés ne sont pas membres du projet",
+      "INVALID_ASSIGNEES",
+      400,
+    );
+    return;
+  }
+  // Création de la tâche et de ses assignations dans une transaction
+  const task = await prisma.$transaction(async (tx) => {
+    return tx.task.create({
+      data: {
+        title: title.trim(),
+        description: description?.trim() || null,
+        status,
+        priority,
+        dueDate: dueDate ? new Date(dueDate) : null,
+        projectId: req.params.id,
+        creatorId: req.user.id,
+
+        // Création des assignations liées à la tâche
+        assignees: {
+          create: [...new Set(assigneeIds)].map((userId) => ({
+            userId,
+          })),
+        },
+      },
+      include: {
+        creator: {
+          select: publicUserSelect,
+        },
+        project: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        assignees: {
+          orderBy: { assignedAt: "asc" },
+          include: {
+            user: {
+              select: publicUserSelect,
+            },
+          },
+        },
+        comments: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            author: {
+              select: publicUserSelect,
+            },
+          },
+        },
+      },
+    });
+  });
+  sendSuccess(res, "Tâche créée avec succès", { task }, 201);
 };
 
 /**
