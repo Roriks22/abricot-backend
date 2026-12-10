@@ -176,6 +176,35 @@ router.post("/", createTask);
  */
 router.put("/:taskId", updateTask);
 
+/**
+ * @openapi
+ * /projects/{id}/tasks/{taskId}:
+ *   delete:
+ *     summary: Supprimer une tâche d'un projet
+ *     tags: [Tasks]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID du projet
+ *       - in: path
+ *         name: taskId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID de la tâche à supprimer
+ *     responses:
+ *       200:
+ *         description: Tâche supprimée avec succès
+ *       401:
+ *         description: Non autorisé
+ *       403:
+ *         description: Accès refusé au projet
+ *       404:
+ *         description: Projet ou tâche non trouvé
+ */
 router.delete("/:taskId", deleteTask);
 
 router.use("/:taskId/comments", commentRoutes);
