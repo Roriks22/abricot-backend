@@ -125,7 +125,57 @@ router.get("/:taskId", getTask);
  *         $ref: '#/components/responses/ProjectNotFound'
  */
 router.post("/", createTask);
+
+/**
+ * @openapi
+ * /projects/{id}/tasks/{taskId}:
+ *   put:
+ *     summary: Modifier une tâche
+ *     tags: [Tâches]
+ *     parameters:
+ *       - $ref: '#/components/parameters/ProjectId'
+ *       - $ref: '#/components/parameters/TaskId'
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               title:
+ *                 type: string
+ *                 example: Nouvelle tâche
+ *               description:
+ *                 type: string
+ *                 example: Description mise à jour
+ *               status:
+ *                 type: string
+ *                 enum: [TODO, IN_PROGRESS, DONE, CANCELLED]
+ *               priority:
+ *                 type: string
+ *                 enum: [LOW, MEDIUM, HIGH, URGENT]
+ *               dueDate:
+ *                 type: string
+ *                 format: date-time
+ *                 nullable: true
+ *               assigneeIds:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       200:
+ *         description: Tâche mise à jour avec succès
+ *       400:
+ *         description: Données invalides ou utilisateurs assignés non membres du projet
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         description: Projet ou tâche introuvable
+ */
 router.put("/:taskId", updateTask);
+
 router.delete("/:taskId", deleteTask);
 
 router.use("/:taskId/comments", commentRoutes);

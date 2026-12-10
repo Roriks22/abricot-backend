@@ -6,7 +6,10 @@ import {
   sendError,
   sendValidationError,
 } from "../utils/response.js";
-import { validateCreateTaskData } from "../utils/validation.js";
+import {
+  validateCreateTaskData,
+  validateUpdateTaskData,
+} from "../utils/validation.js";
 
 /*
  * Toutes les routes de ce contrôleur passent par authenticateToken puis
@@ -15,10 +18,6 @@ import { validateCreateTaskData } from "../utils/validation.js";
  *
  * Règles métier à respecter : voir le README (section "Droits d'accès").
  */
-
-const notImplemented = (res) => {
-  sendError(res, "Fonctionnalité à implémenter", "NOT_IMPLEMENTED", 501);
-};
 
 /** GET /projects/:id/tasks */
 export const getTasks = async (req, res) => {
@@ -225,9 +224,134 @@ export const createTask = async (req, res) => {
  * - répondre 200 avec { task }.
  */
 export const updateTask = async (req, res) => {
-  notImplemented(res);
-};
+  const { title, description, status, priority, dueDate, assigneeIds } =
+    req.body;
 
+  // Vérification des données reçues
+  const errors = validateUpdateTaskData({
+    title,
+    description,
+    status,
+    priority,
+    dueDate,
+    assigneeIds,
+  });
+
+  if (errors.length > 0) {
+    sendValidationError(res, "Données de mise à jour invalides", errors);
+    return;
+  }
+
+  // Vérifier que la tâche appartient bien au projet
+  const existingTask = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+  });
+
+  if (!existingTask) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Vérifier les assignations uniquement si assigneeIds est fourni
+  if (assigneeIds !== undefined) {
+    const project = await prisma.project.findUnique({
+      where: { id: req.params.id },
+      select: {
+        ownerId: true,
+        members: {
+          select: {
+            userId: true,
+          },
+        },
+      },
+    });
+    const allowedUserIds = [
+      project.ownerId,
+      ...project.members.map((member) => member.userId),
+    ];
+    const invalidAssignees = assigneeIds.some(
+      (userId) => !allowedUserIds.includes(userId),
+    );
+
+    if (invalidAssignees) {
+      sendError(
+        res,
+        "Un ou plusieurs utilisateurs assignés ne sont pas membres du projet",
+        "INVALID_ASSIGNEES",
+        400,
+      );
+      return;
+    }
+  }
+
+  // Préparer uniquement les champs transmis dans la requête
+  const data = {};
+
+  if (title !== undefined) data.title = title.trim();
+  if (description !== undefined) {
+    data.description = description?.trim() || null;
+  }
+  if (status !== undefined) data.status = status;
+  if (priority !== undefined) data.priority = priority;
+  if (dueDate !== undefined) {
+    data.dueDate = dueDate ? new Date(dueDate) : null;
+  }
+
+  // Mettre à jour la tâche et ses assignations dans une transaction
+  const task = await prisma.$transaction(async (tx) => {
+    if (assigneeIds !== undefined) {
+      // Supprimer les anciennes assignations
+      await tx.taskAssignee.deleteMany({
+        where: {
+          taskId: existingTask.id,
+        },
+      });
+      // Ajouter les nouvelles assignations
+      data.assignees = {
+        create: [...new Set(assigneeIds)].map((userId) => ({
+          userId,
+        })),
+      };
+    }
+    return tx.task.update({
+      where: {
+        id: existingTask.id,
+      },
+      data,
+      include: {
+        creator: {
+          select: publicUserSelect,
+        },
+        project: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        assignees: {
+          orderBy: { assignedAt: "asc" },
+          include: {
+            user: {
+              select: publicUserSelect,
+            },
+          },
+        },
+        comments: {
+          orderBy: { createdAt: "asc" },
+          include: {
+            author: {
+              select: publicUserSelect,
+            },
+          },
+        },
+      },
+    });
+  });
+  sendSuccess(res, "Tâche mise à jour avec succès", { task });
+};
 /**
  * DELETE /projects/:id/tasks/:taskId
  *
@@ -236,5 +360,25 @@ export const updateTask = async (req, res) => {
  * - supprimer la tâche (assignations et commentaires sont supprimés en cascade).
  */
 export const deleteTask = async (req, res) => {
-  notImplemented(res);
+  // Vérifier que la tâche appartient bien au projet
+  const existingTask = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+  });
+
+  if (!existingTask) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Supprimer la tâche : les assignations et commentaires
+  // Seront supprimés automatiquement grâce aux relations en cascade
+  await prisma.task.delete({
+    where: {
+      id: existingTask.id,
+    },
+  });
+  sendSuccess(res, "Tâche supprimée avec succès");
 };
