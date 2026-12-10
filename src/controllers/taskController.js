@@ -96,16 +96,6 @@ export const getTask = async (req, res) => {
   });
 };
 
-/**
- * POST /projects/:id/tasks
- *
- * TODO (étudiant) :
- * - valider le corps de la requête (voir validateCreateTaskData dans utils/validation.js) ;
- * - vérifier que les utilisateurs de assigneeIds sont membres du projet (propriétaire inclus),
- *   sinon répondre 400 INVALID_ASSIGNEES ;
- * - créer la tâche ET ses assignations de manière atomique ;
- * - répondre 201 avec { task } (créateur, projet, assignations et commentaires inclus).
- */
 export const createTask = async (req, res) => {
   const {
     title,
@@ -114,7 +104,7 @@ export const createTask = async (req, res) => {
     priority,
     dueDate,
     assigneeIds = [],
-  } = req.body;
+  } = req.body ?? {};
 
   // Vérification des données reçues
   const errors = validateCreateTaskData({
@@ -214,18 +204,9 @@ export const createTask = async (req, res) => {
   sendSuccess(res, "Tâche créée avec succès", { task }, 201);
 };
 
-/**
- * PUT /projects/:id/tasks/:taskId  (mise à jour partielle)
- *
- * TODO (étudiant) :
- * - valider le corps de la requête (voir validateUpdateTaskData) ;
- * - répondre 404 TASK_NOT_FOUND si la tâche n'appartient pas au projet :id ;
- * - si assigneeIds est fourni, il remplace la liste des assignations existantes ;
- * - répondre 200 avec { task }.
- */
 export const updateTask = async (req, res) => {
   const { title, description, status, priority, dueDate, assigneeIds } =
-    req.body;
+    req.body ?? {};
 
   // Vérification des données reçues
   const errors = validateUpdateTaskData({
@@ -352,13 +333,7 @@ export const updateTask = async (req, res) => {
   });
   sendSuccess(res, "Tâche mise à jour avec succès", { task });
 };
-/**
- * DELETE /projects/:id/tasks/:taskId
- *
- * TODO (étudiant) :
- * - répondre 404 TASK_NOT_FOUND si la tâche n'appartient pas au projet :id ;
- * - supprimer la tâche (assignations et commentaires sont supprimés en cascade).
- */
+
 export const deleteTask = async (req, res) => {
   // Vérifier que la tâche appartient bien au projet
   const existingTask = await prisma.task.findFirst({

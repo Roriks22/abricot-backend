@@ -75,7 +75,6 @@ const router = Router({ mergeParams: true });
 router.get("/", getTasks);
 router.get("/:taskId", getTask);
 
-// TODO (étudiant) : documenter ces routes (annotations @openapi, voir les autres fichiers de routes)
 /**
  * @openapi
  * /projects/{id}/tasks:
@@ -181,7 +180,7 @@ router.put("/:taskId", updateTask);
  * /projects/{id}/tasks/{taskId}:
  *   delete:
  *     summary: Supprimer une tâche d'un projet
- *     tags: [Tasks]
+ *     tags: [Tâches]
  *     parameters:
  *       - in: path
  *         name: id

@@ -1,4 +1,12 @@
-import { sendError } from "../utils/response.js";
+import prisma from "../lib/prisma.js";
+import { publicUserSelect } from "../utils/selects.js";
+import {
+  sendSuccess,
+  sendError,
+  sendValidationError,
+} from "../utils/response.js";
+import { validateCommentData } from "../utils/validation.js";
+import { isProjectAdmin } from "../utils/permissions.js";
 
 /*
  * Routes protégées par authenticateToken + requireProjectAccess :
@@ -14,31 +22,236 @@ import { sendError } from "../utils/response.js";
  * Validation du contenu : voir validateCommentData dans utils/validation.js.
  */
 
-const notImplemented = (res) => {
-  sendError(res, "Fonctionnalité à implémenter", "NOT_IMPLEMENTED", 501);
-};
-
-/** GET /projects/:id/tasks/:taskId/comments — TODO (étudiant) : 200 { comments } (ordre chronologique) */
 export const getComments = async (req, res) => {
-  notImplemented(res);
+  // Vérifier que la tâche appartient bien au projet
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+  if (!task) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Récupérer les commentaires avec les informations publiques de leur auteur
+  const comments = await prisma.comment.findMany({
+    where: {
+      taskId: task.id,
+    },
+    orderBy: {
+      createdAt: "asc",
+    },
+    include: {
+      author: {
+        select: publicUserSelect,
+      },
+    },
+  });
+  sendSuccess(res, "Commentaires récupérés avec succès", { comments });
 };
 
-/** GET /projects/:id/tasks/:taskId/comments/:commentId — TODO (étudiant) : 200 { comment } */
 export const getComment = async (req, res) => {
-  notImplemented(res);
+  // Vérifier que la tâche appartient bien au projet
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!task) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Récupérer le commentaire uniquement s'il appartient à cette tâche
+  const comment = await prisma.comment.findFirst({
+    where: {
+      id: req.params.commentId,
+      taskId: task.id,
+    },
+    include: {
+      author: {
+        select: publicUserSelect,
+      },
+    },
+  });
+
+  if (!comment) {
+    sendError(res, "Commentaire non trouvé", "COMMENT_NOT_FOUND", 404);
+    return;
+  }
+  sendSuccess(res, "Commentaire récupéré avec succès", { comment });
 };
 
-/** POST /projects/:id/tasks/:taskId/comments — TODO (étudiant) : 201 { comment } */
 export const createComment = async (req, res) => {
-  notImplemented(res);
+  const { content } = req.body ?? {};
+
+  // Valider le contenu du commentaire
+  const errors = validateCommentData({ content });
+
+  if (errors.length > 0) {
+    sendValidationError(
+      res,
+      "Données de création du commentaire invalides",
+      errors,
+    );
+    return;
+  }
+
+  // Vérifier que la tâche appartient bien au projet
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (!task) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Créer le commentaire avec l'utilisateur connecté comme auteur
+  const comment = await prisma.comment.create({
+    data: {
+      content: content.trim(),
+      taskId: task.id,
+      authorId: req.user.id,
+    },
+    include: {
+      author: {
+        select: publicUserSelect,
+      },
+    },
+  });
+  sendSuccess(res, "Commentaire créé avec succès", { comment }, 201);
 };
 
-/** PUT /projects/:id/tasks/:taskId/comments/:commentId — TODO (étudiant) : 200 { comment } */
 export const updateComment = async (req, res) => {
-  notImplemented(res);
+  const { content } = req.body ?? {};
+
+  // Vérifier le contenu envoyé
+  const errors = validateCommentData({ content });
+
+  if (errors.length > 0) {
+    sendValidationError(
+      res,
+      "Données de modification du commentaire invalides",
+      errors,
+    );
+    return;
+  }
+
+  // Vérifier que la tâche appartient bien au projet
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+    select: { id: true },
+  });
+
+  if (!task) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Vérifier que le commentaire appartient à cette tâche
+  const existingComment = await prisma.comment.findFirst({
+    where: {
+      id: req.params.commentId,
+      taskId: task.id,
+    },
+  });
+
+  if (!existingComment) {
+    sendError(res, "Commentaire non trouvé", "COMMENT_NOT_FOUND", 404);
+    return;
+  }
+
+  // Seul l'auteur peut modifier son commentaire
+  if (existingComment.authorId !== req.user.id) {
+    sendError(
+      res,
+      "Vous ne pouvez pas modifier ce commentaire",
+      "FORBIDDEN",
+      403,
+    );
+    return;
+  }
+
+  // Mettre à jour le commentaire
+  const comment = await prisma.comment.update({
+    where: { id: existingComment.id },
+    data: {
+      content: content.trim(),
+    },
+    include: {
+      author: {
+        select: publicUserSelect,
+      },
+    },
+  });
+  sendSuccess(res, "Commentaire modifié avec succès", { comment });
 };
 
-/** DELETE /projects/:id/tasks/:taskId/comments/:commentId — TODO (étudiant) : 200 */
 export const deleteComment = async (req, res) => {
-  notImplemented(res);
+  // Vérifier que la tâche appartient bien au projet
+  const task = await prisma.task.findFirst({
+    where: {
+      id: req.params.taskId,
+      projectId: req.params.id,
+    },
+    select: { id: true },
+  });
+
+  if (!task) {
+    sendError(res, "Tâche non trouvée", "TASK_NOT_FOUND", 404);
+    return;
+  }
+
+  // Vérifier que le commentaire appartient à cette tâche
+  const existingComment = await prisma.comment.findFirst({
+    where: {
+      id: req.params.commentId,
+      taskId: task.id,
+    },
+  });
+
+  if (!existingComment) {
+    sendError(res, "Commentaire non trouvé", "COMMENT_NOT_FOUND", 404);
+    return;
+  }
+
+  // Seul l'auteur ou administrateur peut supprimer le commentaire
+  const isAuthor = existingComment.authorId === req.user.id;
+  const isAdmin = isProjectAdmin(req.projectAccess);
+
+  if (!isAuthor && !isAdmin) {
+    sendError(
+      res,
+      "Vous ne pouvez pas supprimer ce commentaire",
+      "FORBIDDEN",
+      403,
+    );
+    return;
+  }
+
+  // Supprimer le commentaire
+  await prisma.comment.delete({
+    where: { id: existingComment.id },
+  });
+  sendSuccess(res, "Commentaire supprimé avec succès");
 };
